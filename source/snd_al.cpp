@@ -538,9 +538,14 @@ bool VOpenALDevice::OpenStream(int Rate, int Bits, int Channels)
 	}
 	alSourcei(StrmSource, AL_SOURCE_RELATIVE, AL_TRUE);
 	alGenBuffers(NUM_STRM_BUFFERS, StrmBuffers);
-	alSourceQueueBuffers(StrmSource, NUM_STRM_BUFFERS, StrmBuffers);
-	alSourcePlay(StrmSource);
-	StrmNumAvailableBuffers = 0;
+	//	Recent OpenAL versions fail to queue buffers with no data set, so all
+	//	buffers are queued after being filled with data. Playback is started by
+	//	SetStreamData when the first buffer is queued.
+	for (int i = 0; i < NUM_STRM_BUFFERS; i++)
+	{
+		StrmAvailableBuffers[i] = StrmBuffers[i];
+	}
+	StrmNumAvailableBuffers = NUM_STRM_BUFFERS;
 	return true;
 	unguard;
 }
@@ -556,9 +561,20 @@ void VOpenALDevice::CloseStream()
 	guard(VOpenALDevice::CloseStream);
 	if (StrmSource)
 	{
-		alDeleteBuffers(NUM_STRM_BUFFERS, StrmBuffers);
+		//	Stop playback and unqueue all buffers, buffers queued on a source
+		//	can't be deleted.
+		alSourceStop(StrmSource);
+		ALint NumQueued;
+		alGetSourcei(StrmSource, AL_BUFFERS_QUEUED, &NumQueued);
+		if (NumQueued > 0)
+		{
+			ALuint QueuedBuffers[NUM_STRM_BUFFERS];
+			alSourceUnqueueBuffers(StrmSource, NumQueued, QueuedBuffers);
+		}
 		alDeleteSources(1, &StrmSource);
+		alDeleteBuffers(NUM_STRM_BUFFERS, StrmBuffers);
 		StrmSource = 0;
+		StrmNumAvailableBuffers = 0;
 	}
 	unguard;
 }
